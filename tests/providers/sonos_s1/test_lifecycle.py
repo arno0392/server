@@ -74,10 +74,8 @@ async def test_a_new_speaker_is_the_native_protocol_of_a_minted_player(
     assert (IdentifierType.MAC_ADDRESS, "00:0E:58:AA:AA:AA") in protocol.identifiers
 
 
-async def test_a_new_speaker_streams_live_sources_as_its_own_setting_asks(
-    scenario: Scenario,
-) -> None:
-    """The speaker's own default of the WAV setting is read for it under its protocol id."""
+async def test_a_new_speaker_streams_live_sources_as_mp3(scenario: Scenario) -> None:
+    """A live source reaches a new speaker as MP3, on a stream URL for its protocol id."""
     protocol = await _attach_speaker(scenario)
     assert protocol.player is not None
     assert protocol.player.player_id != UID
@@ -92,7 +90,7 @@ async def test_a_new_speaker_streams_live_sources_as_its_own_setting_asks(
         await protocol.play_media(media)
 
     stream_url = protocol.soco.play_uri.call_args.args[0]
-    assert stream_url.endswith(f"/source/session_a/line_in/{UID}.wav")
+    assert stream_url.endswith(f"/source/session_a/line_in/{UID}.mp3")
 
 
 async def test_a_speaker_of_a_disabled_player_releases_its_subscriptions(

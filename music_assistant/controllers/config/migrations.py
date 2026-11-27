@@ -36,6 +36,7 @@ from music_assistant.constants import (
     CONF_PLAYER_PROTOCOLS,
     CONF_PLAYER_QUEUES,
     CONF_PLAYERS,
+    CONF_PREFER_WAV_FOR_LIVE_SOURCES,
     CONF_PREFERRED_OUTPUT_PROTOCOL,
     CONF_PROTOCOL_EXPERIMENTAL_NOTE,
     CONF_PROTOCOL_IDENTIFIERS,
@@ -737,6 +738,12 @@ async def migrate(data: dict[str, Any]) -> bool:  # noqa: C901, PLR0912, PLR0915
     if _migrate_drop_fixed_content_length(data):
         changed = True
 
+    # Drop the stored WAV preference for live sources of every Sonos S1 speaker, which
+    # gets a live source as MP3 whatever the preference says.
+    # TODO: remove after 2.13 release
+    if _migrate_drop_sonos_s1_wav_for_live_sources(data):
+        changed = True
+
     return changed
 
 
@@ -1335,6 +1342,37 @@ def _drop_player_setting(data: dict[str, Any], setting_key: str) -> bool:
             ]:
                 del values[key]
                 changed = True
+    return changed
+
+
+def _migrate_drop_sonos_s1_wav_for_live_sources(data: dict[str, Any]) -> bool:
+    """Drop the stored WAV preference for live sources of every Sonos S1 speaker."""
+    protocols = data.get(CONF_PLAYER_PROTOCOLS)
+    if not isinstance(protocols, dict):
+        return False
+    # a player record can hold a copy of the value of its protocol under a prefixed key
+    copy_keys: set[str] = set()
+    changed = False
+    for protocol_id, record in protocols.items():
+        if _provider_domain(data, record) != "sonos_s1":
+            continue
+        copy_keys.add(
+            f"{protocol_id}{CONF_PROTOCOL_KEY_SPLITTER}{CONF_PREFER_WAV_FOR_LIVE_SOURCES}"
+        )
+        values = record.get("values")
+        if isinstance(values, dict) and CONF_PREFER_WAV_FOR_LIVE_SOURCES in values:
+            del values[CONF_PREFER_WAV_FOR_LIVE_SOURCES]
+            changed = True
+    players = data.get(CONF_PLAYERS)
+    for record in players.values() if isinstance(players, dict) else ():
+        values = record.get("values") if isinstance(record, dict) else None
+        if not isinstance(values, dict):
+            continue
+        for key in copy_keys.intersection(values):
+            del values[key]
+            changed = True
+    if changed:
+        LOGGER.info("Dropped the WAV preference for live sources of the Sonos S1 speaker(s)")
     return changed
 
 

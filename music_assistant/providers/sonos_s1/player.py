@@ -28,8 +28,9 @@ from soco.core import MUSIC_SRC_RADIO, SoCo
 from soco.data_structures import DidlAudioBroadcast
 
 from music_assistant.constants import (
-    CONF_ENTRY_PREFER_WAV_FOR_LIVE_SOURCES_DEFAULT_ENABLED,
+    CONF_ENTRY_PREFER_WAV_FOR_LIVE_SOURCES_HIDDEN,
     VERBOSE_LOG_LEVEL,
+    PlaybackQuality,
 )
 from music_assistant.helpers.upnp import create_didl_metadata
 from music_assistant.models.player import DeviceInfo, Player, PlayerMedia, PlayerSource
@@ -147,6 +148,11 @@ class SonosPlayer(PlayerProtocol):
         subscribed_services = {sub.service.service_type for sub in self._subscriptions}
         return SUBSCRIPTION_SERVICES - subscribed_services
 
+    @property
+    def default_playback_quality(self) -> PlaybackQuality:
+        """Return the playback quality level to use when the user picked none."""
+        return PlaybackQuality.LOSSLESS_UNCOMPRESSED
+
     async def setup(self) -> None:
         """Set up the player."""
 
@@ -169,7 +175,8 @@ class SonosPlayer(PlayerProtocol):
 
     async def get_config_entries(self) -> list[ConfigEntry]:
         """Return all provider-specific configuration entries for the player."""
-        return [CONF_ENTRY_PREFER_WAV_FOR_LIVE_SOURCES_DEFAULT_ENABLED]
+        # a live source reaches the speaker as MP3, so there is nothing for the setting to switch
+        return [CONF_ENTRY_PREFER_WAV_FOR_LIVE_SOURCES_HIDDEN]
 
     async def offline(self) -> None:
         """Handle removal of speaker when unavailable."""
@@ -289,15 +296,17 @@ class SonosPlayer(PlayerProtocol):
             )
 
         stream_url = await self.provider.mass.streams.resolve_stream_url(self.protocol_id, media)
-        if not media.duration:
-            # Sonos really does not like FLAC streams without duration
-            stream_url = stream_url.replace(".flac", ".mp3")
+        # the stream of a queue in flow mode runs on past the duration of its first track
+        endless = not media.duration or "/flow/" in stream_url
+        if endless:
+            # Sonos really does not like FLAC or WAV streams without duration
+            stream_url = stream_url.replace(".flac", ".mp3").replace(".wav", ".mp3")
 
         didl_metadata = create_didl_metadata(
             media, stream_url, self.mass.streams.stream_url_serves_as_file(stream_url)
         )
         is_announcement = media.media_type == MediaType.ANNOUNCEMENT
-        force_radio = False if is_announcement else not media.duration
+        force_radio = False if is_announcement else endless
 
         await asyncio.to_thread(
             self.soco.play_uri, stream_url, meta=didl_metadata, force_radio=force_radio

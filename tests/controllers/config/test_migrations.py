@@ -29,6 +29,7 @@ from music_assistant.controllers.config.migrations import (
     _migrate_bose_soundtouch_presets,
     _migrate_drop_fixed_content_length,
     _migrate_drop_http_profile,
+    _migrate_drop_sonos_s1_wav_for_live_sources,
     _migrate_emby_album_artists_heal,
     _migrate_milkdrop_drop_color_tint,
     _migrate_nicovideo_drop_mail_login,
@@ -385,6 +386,74 @@ def test_migrate_drop_fixed_content_length_tolerates_malformed_data(tree: str) -
     assert data[tree]["a"] == "broken"
     assert "values" not in data[tree]["b"]
     assert data[tree]["d"]["values"] == {}
+
+
+def test_migrate_drop_sonos_s1_wav_for_live_sources_only_touches_s1_speakers() -> None:
+    """The WAV preference for live sources is dropped for Sonos S1 speakers and kept for others."""
+    data: dict[str, Any] = {
+        "players": {
+            # a player with the copies it held of the values of its protocol players
+            "pl_1": {
+                "provider": "sonos_s1",
+                "values": {
+                    "RINCON_S1||protocol||prefer_wav_for_live_sources": False,
+                    "RINCON_S1||protocol||flow_mode": True,
+                    "RINCON_S2||protocol||prefer_wav_for_live_sources": False,
+                },
+            },
+        },
+        "player_protocols": {
+            "RINCON_S1": {
+                "provider": "sonos_s1",
+                "values": {"prefer_wav_for_live_sources": True, "flow_mode": True},
+            },
+            "RINCON_S2": {"provider": "sonos", "values": {"prefer_wav_for_live_sources": False}},
+        },
+    }
+
+    assert _migrate_drop_sonos_s1_wav_for_live_sources(data) is True
+    assert data["players"]["pl_1"]["values"] == {
+        "RINCON_S1||protocol||flow_mode": True,
+        "RINCON_S2||protocol||prefer_wav_for_live_sources": False,
+    }
+    assert data["player_protocols"]["RINCON_S1"]["values"] == {"flow_mode": True}
+    assert data["player_protocols"]["RINCON_S2"]["values"] == {"prefer_wav_for_live_sources": False}
+    assert _migrate_drop_sonos_s1_wav_for_live_sources(data) is False
+
+
+async def test_migrate_drops_the_wav_for_live_sources_preference_of_a_sonos_s1_speaker() -> None:
+    """The settings migration drops the preference of a Sonos S1 speaker."""
+    data: dict[str, Any] = {
+        "player_protocols": {
+            "RINCON_S1": {"provider": "sonos_s1", "values": {"prefer_wav_for_live_sources": True}},
+        },
+    }
+
+    await migrate(data)
+
+    assert data["player_protocols"]["RINCON_S1"]["values"] == {}
+
+
+def test_migrate_drop_sonos_s1_wav_for_live_sources_tolerates_malformed_data() -> None:
+    """Missing or non-dict records and values are skipped without raising."""
+    assert _migrate_drop_sonos_s1_wav_for_live_sources({}) is False
+    assert _migrate_drop_sonos_s1_wav_for_live_sources({"player_protocols": "broken"}) is False
+    data: dict[str, Any] = {
+        "players": "broken",
+        "player_protocols": {
+            "a": "broken",
+            "b": {"provider": "sonos_s1"},
+            "c": {"provider": "sonos_s1", "values": None},
+            "d": {"provider": "sonos_s1", "values": {"prefer_wav_for_live_sources": None}},
+            "e": {"provider": None, "values": {"prefer_wav_for_live_sources": True}},
+        },
+    }
+
+    assert _migrate_drop_sonos_s1_wav_for_live_sources(data) is True
+    assert data["player_protocols"]["a"] == "broken"
+    assert "values" not in data["player_protocols"]["b"]
+    assert data["player_protocols"]["d"]["values"] == {}
+    assert data["player_protocols"]["e"]["values"] == {"prefer_wav_for_live_sources": True}
 
 
 def test_migrate_output_codec_moves_every_codec_to_its_playback_quality() -> None:

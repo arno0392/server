@@ -15,6 +15,7 @@ from music_assistant_models.errors import PlayerCommandFailed
 from soco.core import SoCo
 from soco.exceptions import SoCoException
 
+from music_assistant.constants import CONF_PREFER_WAV_FOR_LIVE_SOURCES, PlaybackQuality
 from music_assistant.mass import MusicAssistant
 from music_assistant.models.player import PlayerMedia
 from music_assistant.providers.sonos_s1 import player as player_module
@@ -128,6 +129,71 @@ async def test_play_media_builds_didl_from_stream_url(sonos_player: SonosPlayer)
     assert call_args.args[0] == STREAM_URL
     assert STREAM_URL in call_args.kwargs["meta"]
     assert "library://track/123" not in call_args.kwargs["meta"]
+
+
+@pytest.mark.parametrize("extension", [".flac", ".wav"])
+async def test_a_stream_without_duration_is_played_as_mp3_radio(
+    sonos_player: SonosPlayer, extension: str
+) -> None:
+    """A stream without a duration reaches the speaker as an MP3 radio stream."""
+    stream_url = f"http://192.168.1.2:8097/single/sessionabc/queue1/item1/player1{extension}"
+    resolve_stream_url = cast("AsyncMock", sonos_player.provider.mass.streams.resolve_stream_url)
+    resolve_stream_url.return_value = stream_url
+    media = PlayerMedia(
+        uri="library://radio/1", media_type=MediaType.RADIO, title="Radio A", duration=None
+    )
+
+    with patch.object(sonos_player, "schedule_poll"):
+        await sonos_player.play_media(media)
+
+    call_args = sonos_player.soco.play_uri.call_args
+    assert call_args.args[0] == stream_url.removesuffix(extension) + ".mp3"
+    assert call_args.kwargs["force_radio"] is True
+
+
+@pytest.mark.parametrize("extension", [".flac", ".wav"])
+async def test_a_queue_in_flow_mode_is_played_as_mp3_radio(
+    sonos_player: SonosPlayer, extension: str
+) -> None:
+    """The stream of a queue in flow mode reaches the speaker as an MP3 radio stream."""
+    stream_url = f"http://192.168.1.2:8097/flow/sessionabc/queue1/item1/player1{extension}"
+    resolve_stream_url = cast("AsyncMock", sonos_player.provider.mass.streams.resolve_stream_url)
+    resolve_stream_url.return_value = stream_url
+
+    with patch.object(sonos_player, "schedule_poll"):
+        await sonos_player.play_media(_make_media())
+
+    call_args = sonos_player.soco.play_uri.call_args
+    assert call_args.args[0] == stream_url.removesuffix(extension) + ".mp3"
+    assert call_args.kwargs["force_radio"] is True
+
+
+async def test_a_track_is_played_in_its_own_codec(sonos_player: SonosPlayer) -> None:
+    """A track with a duration reaches the speaker in the codec of its stream URL."""
+    stream_url = "http://192.168.1.2:8097/single/sessionabc/queue1/item1/player1.wav"
+    resolve_stream_url = cast("AsyncMock", sonos_player.provider.mass.streams.resolve_stream_url)
+    resolve_stream_url.return_value = stream_url
+
+    with patch.object(sonos_player, "schedule_poll"):
+        await sonos_player.play_media(_make_media())
+
+    call_args = sonos_player.soco.play_uri.call_args
+    assert call_args.args[0] == stream_url
+    assert call_args.kwargs["force_radio"] is False
+
+
+async def test_the_live_source_setting_is_hidden(sonos_player: SonosPlayer) -> None:
+    """A live source always reaches the speaker as MP3, so its WAV setting is not offered."""
+    entries = await sonos_player.get_config_entries()
+
+    assert [(entry.key, entry.hidden) for entry in entries] == [
+        (CONF_PREFER_WAV_FOR_LIVE_SOURCES, True)
+    ]
+
+
+def test_a_speaker_defaults_to_lossless_uncompressed(sonos_player: SonosPlayer) -> None:
+    """A speaker the user picked no playback quality for is streamed lossless, uncompressed."""
+    assert sonos_player.default_playback_quality is PlaybackQuality.LOSSLESS_UNCOMPRESSED
 
 
 def test_pause_is_advertised_as_a_supported_feature(sonos_player: SonosPlayer) -> None:

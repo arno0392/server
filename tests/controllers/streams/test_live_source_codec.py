@@ -19,7 +19,6 @@ from music_assistant.controllers.streams import StreamsController
 from music_assistant.models.player import DeviceInfo
 from music_assistant.providers.chromecast.constants import CAST_PLAYER_CONFIG_ENTRIES
 from music_assistant.providers.sonos.player import SonosPlayer
-from music_assistant.providers.sonos_s1.player import SonosPlayer as SonosS1Player
 from tests.common import MockProtocol, MockProvider
 
 
@@ -118,12 +117,9 @@ def test_chromecast_prefers_wav_for_live_sources_by_default() -> None:
     assert entry.default_value is True
 
 
-@pytest.mark.parametrize("player_class", [SonosPlayer, SonosS1Player])
-async def test_sonos_prefers_wav_for_live_sources_by_default(
-    player_class: type[SonosPlayer | SonosS1Player],
-) -> None:
+async def test_sonos_prefers_wav_for_live_sources_by_default() -> None:
     """Sonos players default to the known-compatible low-latency WAV path."""
-    protocol = player_class.__new__(player_class)
+    protocol = SonosPlayer.__new__(SonosPlayer)
     protocol._attr_device_info = DeviceInfo(model="Era 300", manufacturer="Sonos")
 
     entries = await protocol.get_config_entries()
